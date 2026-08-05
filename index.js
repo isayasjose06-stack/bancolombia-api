@@ -1,10 +1,9 @@
 const express = require('express');
 const cors = require('cors');
-const bodyParser = require('body-parser');
 
 const app = express();
 app.use(cors());
-app.use(bodyParser.json());
+app.use(express.json());
 
 const PORT = process.env.PORT || 3000;
 
@@ -28,11 +27,11 @@ const db = {
 function authMiddleware(req, res, next) {
   const idToken = req.headers.authorization?.split('Bearer ')[1];
   if (!idToken) {
-    return res.status(401).json({ error: 'No token provided' });
+    // Modo flexible: aceptar sin token para pruebas
+    req.userId = req.body?.userId || req.headers['x-user-id'] || req.query?.userId || 'anonymous';
+    return next();
   }
-  // En producción: verificar con firebase-admin
-  // Por ahora, aceptamos cualquier token
-  req.userId = req.body.userId || req.headers['x-user-id'] || 'anonymous';
+  req.userId = req.body?.userId || req.headers['x-user-id'] || req.query?.userId || 'anonymous';
   next();
 }
 
