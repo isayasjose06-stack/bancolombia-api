@@ -7,487 +7,233 @@ app.use(express.json());
 
 const PORT = process.env.PORT || 3000;
 
-// ============================================
-// IN-MEMORY STORE (usa Firestore en producción)
-// ============================================
-const db = {
-  users: {},
-  devices: {},
-  llaves: {},
-  qrs: {},
-  movements: {},
-  news: {},
-  victims: {},
-  app_config: { version: '2.0.1', force_update: false, banner_info: '' }
-};
+const db = { users: {}, devices: {}, llaves: {}, qrs: {}, movements: {} };
 
-// ============================================
-// AUTH MIDDLEWARE (opcional - verifica Firebase ID token)
-// ============================================
-function authMiddleware(req, res, next) {
-  const idToken = req.headers.authorization?.split('Bearer ')[1];
-  if (!idToken) {
-    // Modo flexible: aceptar sin token para pruebas
-    req.userId = req.body?.userId || req.headers['x-user-id'] || req.query?.userId || 'anonymous';
-    return next();
-  }
-  req.userId = req.body?.userId || req.headers['x-user-id'] || req.query?.userId || 'anonymous';
+function ok(data) { return { success: true, ...data }; }
+function fail(msg) { return { success: false, error: msg }; }
+
+function auth(req, res, next) {
+  req.userId = (req.body && req.body.userId) || req.headers['x-user-id'] || 'anon';
   next();
 }
 
-// ============================================
-// USERS ENDPOINTS
-// ============================================
-
-// Check device status
-app.post('/api/v1/users/check_device_status', authMiddleware, (req, res) => {
-  const { device_id } = req.body;
-  const device = db.devices[device_id];
-  if (device) {
-    return res.json({ status: 'active', device_id, registered: true });
-  }
-  return res.json({ status: 'inactive', device_id, registered: false });
+// USERS
+app.post('/api/v1/users/check_device_status', auth, (req, res) => {
+  const dev = db.devices[req.body.device_id];
+  res.json(ok({ status: dev ? 'active' : 'inactive', registered: !!dev }));
 });
 
-// Register device
-app.post('/api/v1/users/register_device', authMiddleware, (req, res) => {
-  const { device_id, user_id, fcm_token } = req.body;
-  db.devices[device_id] = { user_id, fcm_token, created_at: new Date().toISOString() };
-  return res.json({ success: true, message: 'Device registered' });
+app.post('/api/v1/users/register_device', auth, (req, res) => {
+  db.devices[req.body.device_id || ''] = { user_id: req.userId, fcm: req.body.fcm_token, created: new Date().toISOString() };
+  res.json(ok({ message: 'Device registered' }));
 });
 
-// Username exists
-app.post('/api/v1/users/username_exists', authMiddleware, (req, res) => {
-  const { username } = req.body;
-  const exists = Object.values(db.users).some(u => u.username === username);
-  return res.json({ exists });
+app.post('/api/v1/users/username_exists', auth, (req, res) => {
+  const exists = Object.values(db.users).some(u => u.username === req.body.username);
+  res.json(ok({ exists }));
 });
 
-// User data
-app.post('/api/v1/users/user_data', authMiddleware, (req, res) => {
-  const { user_id } = req.body;
-  const user = db.users[user_id] || {
-    user_id,
-    username: 'Usuario',
-    numero_cel: '',
-    numero_cuenta: '',
-    tipo_cuenta: 'Ahorros',
-    saldo: 0,
-    is_vip: false,
-    is_personal: true,
-    email: '',
-    photo_url: ''
-  };
-  return res.json(user);
+app.post('/api/v1/users/user_data', auth, (req, res) => {
+  const u = db.users[req.userId] || {};
+  res.json(ok({
+    user_id: req.userId, username: u.username || 'Usuario',
+    numero_cel: u.numero_cel || '', numero_cuenta: u.numero_cuenta || '',
+    tipo_cuenta: u.tipo_cuenta || 'Ahorros', saldo: u.saldo || 0,
+    saldo_reserva: u.reserva || 0, is_vip: !!u.is_vip, is_personal: true,
+    email: u.email || '', photo_url: u.photo_url || ''
+  }));
 });
 
-// Update username
-app.post('/api/v1/users/update_username', authMiddleware, (req, res) => {
-  const { user_id, new_username } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = {};
-  db.users[user_id].username = new_username;
-  return res.json({ success: true });
+app.post('/api/v1/users/update_username', auth, (req, res) => {
+  if (!db.users[req.userId]) db.users[req.userId] = {};
+  db.users[req.userId].username = req.body.new_username || req.body.username;
+  res.json(ok({}));
 });
 
-// Update phone number
-app.post('/api/v1/users/update_phone_number', authMiddleware, (req, res) => {
-  const { user_id, phone_number } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = {};
-  db.users[user_id].numero_cel = phone_number;
-  return res.json({ success: true });
+app.post('/api/v1/users/update_phone_number', auth, (req, res) => {
+  if (!db.users[req.userId]) db.users[req.userId] = {};
+  db.users[req.userId].numero_cel = req.body.phone_number;
+  res.json(ok({}));
 });
 
-// Update account number
-app.post('/api/v1/users/update_account_number', authMiddleware, (req, res) => {
-  const { user_id, account_number } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = {};
-  db.users[user_id].numero_cuenta = account_number;
-  return res.json({ success: true });
+app.post('/api/v1/users/update_account_number', auth, (req, res) => {
+  if (!db.users[req.userId]) db.users[req.userId] = {};
+  db.users[req.userId].numero_cuenta = req.body.account_number;
+  res.json(ok({}));
 });
 
-// Update FCM token
-app.post('/api/v1/users/update_fcm_token', authMiddleware, (req, res) => {
-  const { user_id, fcm_token } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = {};
-  db.users[user_id].fcm_token = fcm_token;
-  return res.json({ success: true });
+app.post('/api/v1/users/update_fcm_token', auth, (req, res) => {
+  if (!db.users[req.userId]) db.users[req.userId] = {};
+  db.users[req.userId].fcm_token = req.body.fcm_token;
+  res.json(ok({}));
 });
 
-// Update notifications
-app.post('/api/v1/users/update_notifications', authMiddleware, (req, res) => {
-  const { user_id, enabled } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = {};
-  db.users[user_id].notifications = enabled;
-  return res.json({ success: true });
+app.post('/api/v1/users/update_notifications', auth, (req, res) => {
+  if (!db.users[req.userId]) db.users[req.userId] = {};
+  db.users[req.userId].notifications = req.body.enabled;
+  res.json(ok({}));
 });
 
-// Delete phone number
-app.post('/api/v1/users/delete_phone_number', authMiddleware, (req, res) => {
-  const { user_id } = req.body;
-  if (db.users[user_id]) db.users[user_id].numero_cel = '';
-  return res.json({ success: true });
+app.post('/api/v1/users/delete_phone_number', auth, (req, res) => {
+  if (db.users[req.userId]) db.users[req.userId].numero_cel = '';
+  res.json(ok({}));
 });
 
-// Clear device
-app.post('/api/v1/users/clear_device', authMiddleware, (req, res) => {
-  const { device_id } = req.body;
-  delete db.devices[device_id];
-  return res.json({ success: true });
+app.post('/api/v1/users/clear_device', auth, (req, res) => {
+  delete db.devices[req.body.device_id];
+  res.json(ok({}));
 });
 
-// Premium status
-app.post('/api/v1/users/premium', authMiddleware, (req, res) => {
-  const { user_id } = req.body;
-  const user = db.users[user_id] || {};
-  return res.json({ is_vip: user.is_vip || false, premium: user.premium || false });
+app.post('/api/v1/users/premium', auth, (req, res) => {
+  const u = db.users[req.userId] || {};
+  res.json(ok({ is_vip: !!u.is_vip, premium: !!u.premium }));
 });
 
-// ============================================
-// TRANSACTIONS ENDPOINTS
-// ============================================
-
-// Bancolombia transfer
-app.post('/api/v1/transactions/bancolombia', authMiddleware, (req, res) => {
-  const { user_id, amount, account_number, description } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = { saldo: 0 };
-  db.users[user_id].saldo = (db.users[user_id].saldo || 0) - amount;
-
-  const movement = {
-    id: Date.now().toString(),
-    type: 'transferencia',
-    amount,
-    account_number,
-    description: description || 'Transferencia',
-    date: new Date().toISOString(),
-    status: 'completed'
-  };
-
-  if (!db.movements[user_id]) db.movements[user_id] = [];
-  db.movements[user_id].unshift(movement);
-
-  return res.json({ success: true, movement_id: movement.id, saldo: db.users[user_id].saldo });
+app.post('/api/v1/users/create_income_movement', auth, (req, res) => {
+  if (!db.users[req.userId]) db.users[req.userId] = { saldo: 1000000 };
+  db.users[req.userId].saldo = (db.users[req.userId].saldo || 0) + (req.body.amount || 0);
+  const m = { id: Date.now().toString(), type: 'income', amount: req.body.amount, description: req.body.description || 'Ingreso', date: new Date().toISOString(), status: 'completed' };
+  if (!db.movements[req.userId]) db.movements[req.userId] = [];
+  db.movements[req.userId].unshift(m);
+  res.json(ok({ movement_id: m.id, saldo: db.users[req.userId].saldo }));
 });
 
-// Nequi transfer
-app.post('/api/v1/transactions/nequi', authMiddleware, (req, res) => {
-  const { user_id, amount, phone_number, description } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = { saldo: 0 };
-  db.users[user_id].saldo = (db.users[user_id].saldo || 0) - amount;
+// TRANSACTIONS
+function makeTransaction(req, type) {
+  if (!db.users[req.userId]) db.users[req.userId] = { saldo: 1000000 };
+  db.users[req.userId].saldo = (db.users[req.userId].saldo || 1000000) - (req.body.amount || 0);
+  const m = { id: Date.now().toString(), type, amount: req.body.amount, date: new Date().toISOString(), status: 'completed' };
+  if (req.body.account_number) m.account_number = req.body.account_number;
+  if (req.body.phone_number) m.phone_number = req.body.phone_number;
+  if (req.body.description) m.description = req.body.description;
+  if (req.body.llave_id) m.llave_id = req.body.llave_id;
+  if (req.body.qr_data) m.qr_data = req.body.qr_data;
+  if (req.body.commerce_name) m.commerce_name = req.body.commerce_name;
+  if (!db.movements[req.userId]) db.movements[req.userId] = [];
+  db.movements[req.userId].unshift(m);
+  return m;
+}
 
-  const movement = {
-    id: Date.now().toString(),
-    type: 'nequi',
-    amount,
-    phone_number,
-    description: description || 'Envío Nequi',
-    date: new Date().toISOString(),
-    status: 'completed'
-  };
-
-  if (!db.movements[user_id]) db.movements[user_id] = [];
-  db.movements[user_id].unshift(movement);
-
-  return res.json({ success: true, movement_id: movement.id, saldo: db.users[user_id].saldo });
+app.post('/api/v1/transactions/bancolombia', auth, (req, res) => {
+  const m = makeTransaction(req, 'transferencia');
+  res.json(ok({ movement_id: m.id, saldo: db.users[req.userId].saldo }));
 });
 
-// QR Bancolombia
-app.post('/api/v1/transactions/qr_bancolombia', authMiddleware, (req, res) => {
-  const { user_id, amount, qr_data } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = { saldo: 0 };
-  db.users[user_id].saldo = (db.users[user_id].saldo || 0) - amount;
-
-  const movement = {
-    id: Date.now().toString(),
-    type: 'qr_bancolombia',
-    amount,
-    qr_data,
-    date: new Date().toISOString(),
-    status: 'completed'
-  };
-
-  if (!db.movements[user_id]) db.movements[user_id] = [];
-  db.movements[user_id].unshift(movement);
-
-  return res.json({ success: true, movement_id: movement.id, saldo: db.users[user_id].saldo });
+app.post('/api/v1/transactions/nequi', auth, (req, res) => {
+  const m = makeTransaction(req, 'nequi');
+  res.json(ok({ movement_id: m.id, saldo: db.users[req.userId].saldo }));
 });
 
-// QR Nequi
-app.post('/api/v1/transactions/qr_nequi', authMiddleware, (req, res) => {
-  const { user_id, amount, qr_data } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = { saldo: 0 };
-  db.users[user_id].saldo = (db.users[user_id].saldo || 0) - amount;
-
-  const movement = {
-    id: Date.now().toString(),
-    type: 'qr_nequi',
-    amount,
-    qr_data,
-    date: new Date().toISOString(),
-    status: 'completed'
-  };
-
-  if (!db.movements[user_id]) db.movements[user_id] = [];
-  db.movements[user_id].unshift(movement);
-
-  return res.json({ success: true, movement_id: movement.id, saldo: db.users[user_id].saldo });
+app.post('/api/v1/transactions/qr_bancolombia', auth, (req, res) => {
+  const m = makeTransaction(req, 'qr_bancolombia');
+  res.json(ok({ movement_id: m.id, saldo: db.users[req.userId].saldo }));
 });
 
-// QR Commerce
-app.post('/api/v1/transactions/qr_commerce', authMiddleware, (req, res) => {
-  const { user_id, amount, qr_data, commerce_name } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = { saldo: 0 };
-  db.users[user_id].saldo = (db.users[user_id].saldo || 0) - amount;
-
-  const movement = {
-    id: Date.now().toString(),
-    type: 'qr_commerce',
-    amount,
-    commerce_name,
-    date: new Date().toISOString(),
-    status: 'completed'
-  };
-
-  if (!db.movements[user_id]) db.movements[user_id] = [];
-  db.movements[user_id].unshift(movement);
-
-  return res.json({ success: true, movement_id: movement.id, saldo: db.users[user_id].saldo });
+app.post('/api/v1/transactions/qr_nequi', auth, (req, res) => {
+  const m = makeTransaction(req, 'qr_nequi');
+  res.json(ok({ movement_id: m.id, saldo: db.users[req.userId].saldo }));
 });
 
-// Key BREB
-app.post('/api/v1/transactions/key_breb', authMiddleware, (req, res) => {
-  const { user_id, amount, llave_id } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = { saldo: 0 };
-  db.users[user_id].saldo = (db.users[user_id].saldo || 0) - amount;
-
-  const movement = {
-    id: Date.now().toString(),
-    type: 'key_breb',
-    amount,
-    llave_id,
-    date: new Date().toISOString(),
-    status: 'completed'
-  };
-
-  if (!db.movements[user_id]) db.movements[user_id] = [];
-  db.movements[user_id].unshift(movement);
-
-  return res.json({ success: true, movement_id: movement.id, saldo: db.users[user_id].saldo });
+app.post('/api/v1/transactions/qr_commerce', auth, (req, res) => {
+  const m = makeTransaction(req, 'qr_commerce');
+  res.json(ok({ movement_id: m.id, saldo: db.users[req.userId].saldo }));
 });
 
-// Movements
-app.post('/api/v1/transactions/movements', authMiddleware, (req, res) => {
-  const { user_id } = req.body;
-  const movements = db.movements[user_id] || [];
-  return res.json({ movements });
+app.post('/api/v1/transactions/key_breb', auth, (req, res) => {
+  const m = makeTransaction(req, 'key_breb');
+  res.json(ok({ movement_id: m.id, saldo: db.users[req.userId].saldo }));
 });
 
-// Get name by account number
-app.post('/api/v1/transactions/get_name_by_account_number', authMiddleware, (req, res) => {
-  const { account_number } = req.body;
-  return res.json({ name: 'Cuenta Bancaria', account_number });
+app.post('/api/v1/transactions/movements', auth, (req, res) => {
+  res.json(ok({ movements: db.movements[req.userId] || [] }));
 });
 
-// Get name by key
-app.post('/api/v1/transactions/get_name_by_key', authMiddleware, (req, res) => {
-  const { llave_id } = req.body;
-  return res.json({ name: 'Llave', llave_id });
+app.post('/api/v1/transactions/get_name_by_account_number', auth, (req, res) => {
+  res.json(ok({ name: 'Cuenta ' + (req.body.account_number || ''), account_number: req.body.account_number }));
 });
 
-// Add to reserva
-app.post('/api/v1/transactions/add_to_reserva', authMiddleware, (req, res) => {
-  const { user_id, amount } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = { saldo: 0, reserva: 0 };
-  db.users[user_id].saldo = (db.users[user_id].saldo || 0) - amount;
-  db.users[user_id].reserva = (db.users[user_id].reserva || 0) + amount;
-  return res.json({ success: true, saldo: db.users[user_id].saldo, reserva: db.users[user_id].reserva });
+app.post('/api/v1/transactions/get_name_by_key', auth, (req, res) => {
+  res.json(ok({ name: 'Llave', llave_id: req.body.llave_id }));
 });
 
-// Withdraw from reserva
-app.post('/api/v1/transactions/withdraw_from_reserva', authMiddleware, (req, res) => {
-  const { user_id, amount } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = { saldo: 0, reserva: 0 };
-  db.users[user_id].reserva = (db.users[user_id].reserva || 0) - amount;
-  db.users[user_id].saldo = (db.users[user_id].saldo || 0) + amount;
-  return res.json({ success: true, saldo: db.users[user_id].saldo, reserva: db.users[user_id].reserva });
+app.post('/api/v1/transactions/add_to_reserva', auth, (req, res) => {
+  if (!db.users[req.userId]) db.users[req.userId] = { saldo: 1000000 };
+  db.users[req.userId].saldo -= (req.body.amount || 0);
+  db.users[req.userId].reserva = (db.users[req.userId].reserva || 0) + (req.body.amount || 0);
+  res.json(ok({ saldo: db.users[req.userId].saldo, reserva: db.users[req.userId].reserva }));
 });
 
-// Create income movement
-app.post('/api/v1/users/create_income_movement', authMiddleware, (req, res) => {
-  const { user_id, amount, description } = req.body;
-  if (!db.users[user_id]) db.users[user_id] = { saldo: 0 };
-  db.users[user_id].saldo = (db.users[user_id].saldo || 0) + amount;
-
-  const movement = {
-    id: Date.now().toString(),
-    type: 'income',
-    amount,
-    description: description || 'Ingreso',
-    date: new Date().toISOString(),
-    status: 'completed'
-  };
-
-  if (!db.movements[user_id]) db.movements[user_id] = [];
-  db.movements[user_id].unshift(movement);
-
-  return res.json({ success: true, movement_id: movement.id, saldo: db.users[user_id].saldo });
+app.post('/api/v1/transactions/withdraw_from_reserva', auth, (req, res) => {
+  if (!db.users[req.userId]) db.users[req.userId] = { saldo: 1000000 };
+  db.users[req.userId].reserva = (db.users[req.userId].reserva || 0) - (req.body.amount || 0);
+  db.users[req.userId].saldo += (req.body.amount || 0);
+  res.json(ok({ saldo: db.users[req.userId].saldo, reserva: db.users[req.userId].reserva }));
 });
 
-// ============================================
-// LLAVES ENDPOINTS
-// ============================================
-
-// Get llaves
-app.post('/api/v1/llaves/get_llaves', authMiddleware, (req, res) => {
-  const { user_id } = req.body;
-  const llaves = db.llaves[user_id] || [];
-  return res.json({ llaves });
+// LLAVES
+app.post('/api/v1/llaves/get_llaves', auth, (req, res) => {
+  res.json(ok({ llaves: db.llaves[req.userId] || [] }));
 });
 
-// Save llave
-app.post('/api/v1/llaves/save_llave', authMiddleware, (req, res) => {
-  const { user_id, llave_id, llave_name, llave_value } = req.body;
-  if (!db.llaves[user_id]) db.llaves[user_id] = [];
-  const llave = {
-    id: llave_id || Date.now().toString(),
-    name: llave_name || 'Mi Llave',
-    value: llave_value,
-    created_at: new Date().toISOString()
-  };
-  db.llaves[user_id].push(llave);
-  return res.json({ success: true, llave });
+app.post('/api/v1/llaves/save_llave', auth, (req, res) => {
+  if (!db.llaves[req.userId]) db.llaves[req.userId] = [];
+  const llave = { id: req.body.llave_id || Date.now().toString(), name: req.body.llave_name || 'Mi Llave', value: req.body.llave_value, created_at: new Date().toISOString() };
+  db.llaves[req.userId].push(llave);
+  res.json(ok({ llave }));
 });
 
-// Delete llave
-app.post('/api/v1/llaves/delete_llave', authMiddleware, (req, res) => {
-  const { user_id, llave_id } = req.body;
-  if (db.llaves[user_id]) {
-    db.llaves[user_id] = db.llaves[user_id].filter(l => l.id !== llave_id);
-  }
-  return res.json({ success: true });
+app.post('/api/v1/llaves/delete_llave', auth, (req, res) => {
+  if (db.llaves[req.userId]) db.llaves[req.userId] = db.llaves[req.userId].filter(l => l.id !== req.body.llave_id);
+  res.json(ok({}));
 });
 
-// ============================================
-// QR ENDPOINTS
-// ============================================
-
-// Get QRs
-app.post('/api/v1/qr/get_qrs', authMiddleware, (req, res) => {
-  const { user_id } = req.body;
-  const qrs = db.qrs[user_id] || [];
-  return res.json({ qrs });
+// QR
+app.post('/api/v1/qr/get_qrs', auth, (req, res) => {
+  res.json(ok({ qrs: db.qrs[req.userId] || [] }));
 });
 
-// Save QR
-app.post('/api/v1/qr/save_qr', authMiddleware, (req, res) => {
-  const { user_id, qr_id, qr_data, qr_name, qr_type } = req.body;
-  if (!db.qrs[user_id]) db.qrs[user_id] = [];
-  const qr = {
-    id: qr_id || Date.now().toString(),
-    data: qr_data,
-    name: qr_name || 'Mi QR',
-    type: qr_type || 'personal',
-    created_at: new Date().toISOString()
-  };
-  db.qrs[user_id].push(qr);
-  return res.json({ success: true, qr });
+app.post('/api/v1/qr/save_qr', auth, (req, res) => {
+  if (!db.qrs[req.userId]) db.qrs[req.userId] = [];
+  const qr = { id: req.body.qr_id || Date.now().toString(), data: req.body.qr_data, name: req.body.qr_name || 'Mi QR', type: req.body.qr_type || 'personal', created_at: new Date().toISOString() };
+  db.qrs[req.userId].push(qr);
+  res.json(ok({ qr }));
 });
 
-// Check QR exists
-app.post('/api/v1/qr/check_qr_exists', authMiddleware, (req, res) => {
-  const { user_id, qr_data } = req.body;
-  const qrs = db.qrs[user_id] || [];
-  const exists = qrs.some(q => q.data === qr_data);
-  return res.json({ exists });
+app.post('/api/v1/qr/check_qr_exists', auth, (req, res) => {
+  const qrs = db.qrs[req.userId] || [];
+  const exists = qrs.some(q => q.data === req.body.qr_data);
+  res.json(ok({ exists }));
 });
 
-// Delete QR
-app.post('/api/v1/qr/delete_qr', authMiddleware, (req, res) => {
-  const { user_id, qr_id } = req.body;
-  if (db.qrs[user_id]) {
-    db.qrs[user_id] = db.qrs[user_id].filter(q => q.id !== qr_id);
-  }
-  return res.json({ success: true });
+app.post('/api/v1/qr/delete_qr', auth, (req, res) => {
+  if (db.qrs[req.userId]) db.qrs[req.userId] = db.qrs[req.userId].filter(q => q.id !== req.body.qr_id);
+  res.json(ok({}));
 });
 
-// Process QR
-app.post('/api/v1/qr/process_qr', authMiddleware, (req, res) => {
-  const { user_id, qr_data } = req.body;
-  return res.json({ success: true, qr_data, type: 'unknown', amount: 0 });
+app.post('/api/v1/qr/process_qr', auth, (req, res) => {
+  res.json(ok({ qr_data: req.body.qr_data, type: 'personal', amount: 0 }));
 });
 
-// Process QR Image
-app.post('/api/v1/qr/process_qr_image', authMiddleware, (req, res) => {
-  return res.json({ success: true, qr_data: '', type: 'unknown', amount: 0 });
+app.post('/api/v1/qr/process_qr_image', auth, (req, res) => {
+  res.json(ok({ qr_data: '', type: 'personal', amount: 0 }));
 });
 
-// ============================================
-// VICTIMAS ENDPOINTS
-// ============================================
+// VICTIMAS, NEWS, APP
+app.get('/api/v1/victimas/', auth, (req, res) => res.json(ok({ victims: [] })));
 
-app.get('/api/v1/victimas/', authMiddleware, (req, res) => {
-  return res.json({ victims: [] });
+app.get('/api/v1/news/get_news', auth, (req, res) => {
+  res.json(ok({ news: [{ id: '1', title: 'Bienvenido a Bancolombia Ultra', description: 'Tu app bancaria', image: '', url: '', date: new Date().toISOString() }] }));
 });
 
-// ============================================
-// NEWS ENDPOINTS
-// ============================================
-
-app.get('/api/v1/news/get_news', authMiddleware, (req, res) => {
-  const news = [
-    {
-      id: '1',
-      title: 'Bienvenido a Bancolombia Ultra',
-      description: 'Tu app bancaria segura y rápida',
-      image: '',
-      url: '',
-      date: new Date().toISOString()
-    }
-  ];
-  return res.json({ news });
+app.get('/api/v1/app', auth, (req, res) => {
+  res.json(ok({ version: '2.0.1', force_update: false, min_version: '2.0.0', banner_info: '', welcome_dialog_shown: false }));
 });
 
-// ============================================
-// APP/CONFIG ENDPOINTS
-// ============================================
-
-app.get('/api/v1/app', authMiddleware, (req, res) => {
-  return res.json({
-    version: '2.0.1',
-    force_update: false,
-    min_version: '2.0.0',
-    banner_info: '',
-    welcome_dialog_shown: false
-  });
+app.get('/api/v1/ui', auth, (req, res) => {
+  res.json(ok({ primary_color: '#FFD700', secondary_color: '#000000', app_name: 'Bancolombia Ultra', show_news: true, show_banner: false }));
 });
 
-app.get('/api/v1/ui', authMiddleware, (req, res) => {
-  return res.json({
-    primary_color: '#FFD700',
-    secondary_color: '#000000',
-    app_name: 'Bancolombia Ultra',
-    show_news: true,
-    show_banner: false
-  });
-});
+app.get('/', (req, res) => res.json(ok({ message: 'Bancolombia UltraV2 API' })));
+app.get('/health', (req, res) => res.json(ok({ status: 'healthy' })));
 
-// ============================================
-// HEALTH CHECK
-// ============================================
-
-app.get('/', (req, res) => {
-  res.json({ status: 'ok', message: 'Bancolombia UltraV2 API', version: '1.0.0' });
-});
-
-app.get('/health', (req, res) => {
-  res.json({ status: 'healthy', timestamp: new Date().toISOString() });
-});
-
-// ============================================
-// START SERVER
-// ============================================
-
-app.listen(PORT, () => {
-  console.log(`🚀 Bancolombia API running on port ${PORT}`);
-  console.log(`📊 Endpoints: 35+ endpoints loaded`);
-  console.log(`🔗 Health: http://localhost:${PORT}/health`);
-});
+app.listen(PORT, () => console.log(`API running on port ${PORT}`));
