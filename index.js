@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const path = require('path');
 
 const app = express();
 app.use(cors());
@@ -15,6 +16,14 @@ app.use((req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3000;
+
+// Servir PWA (archivos estáticos)
+app.use(express.static(path.join(__dirname, 'public')));
+// SPA fallback: redirigir rutas no-API al index.html
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api/')) return next();
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
 
 const db = { users: {}, devices: {}, llaves: {}, qrs: {}, movements: {} };
 
