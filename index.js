@@ -3,7 +3,16 @@ const cors = require('cors');
 
 const app = express();
 app.use(cors());
+app.options('*', cors());
 app.use(express.json());
+
+const recentReqs = [];
+app.use((req, res, next) => {
+  recentReqs.push({ time: new Date().toISOString(), method: req.method, url: req.url, body: JSON.stringify(req.body).substring(0,200), ip: req.ip });
+  if (recentReqs.length > 100) recentReqs.shift();
+  console.log(new Date().toISOString(), req.method, req.url);
+  next();
+});
 
 const PORT = process.env.PORT || 3000;
 
@@ -235,5 +244,6 @@ app.get('/api/v1/ui', auth, (req, res) => {
 
 app.get('/', (req, res) => res.json(ok({ message: 'Bancolombia UltraV2 API' })));
 app.get('/health', (req, res) => res.json(ok({ status: 'healthy' })));
+app.get('/debug', (req, res) => res.json(ok({ recent: recentReqs })));
 
 app.listen(PORT, () => console.log(`API running on port ${PORT}`));
