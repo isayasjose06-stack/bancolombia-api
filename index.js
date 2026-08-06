@@ -154,7 +154,12 @@ api.get('/ui', auth, (req, res) => res.json(ok({ primary_color: '#FFD700', secon
 
 app.use('/api/v1', api);
 app.get('/health', (req, res) => res.json(ok({ status: 'healthy' })));
-app.get('/debug', (req, res) => res.json(ok({ recent: recentReqs })));
+app.get('/debug', (req, res) => res.json(ok({ 
+  recent: recentReqs, 
+  __dirname: __dirname,
+  publicExists: require('fs').existsSync(path.join(__dirname, 'public')),
+  files: require('fs').readdirSync(path.join(__dirname, 'public')).slice(0,20)
+})));
 
 // Servir PWA
 app.use(express.static(path.join(__dirname, 'public')));
